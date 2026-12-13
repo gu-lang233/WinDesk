@@ -11,6 +11,15 @@
     <AssemblyName>WinDesk</AssemblyName>
     <RootNamespace>WinDesk.App</RootNamespace>
     <ApplicationIcon></ApplicationIcon>
+
+    <Version>0.2.0</Version>
+    <AssemblyVersion>0.2.0.0</AssemblyVersion>
+    <FileVersion>0.2.0.0</FileVersion>
+    <Product>WinDesk</Product>
+    <AssemblyTitle>WinDesk — Windows 虚拟桌面窗口管理器</AssemblyTitle>
+    <Description>按桌面分组列出窗口、拖动移窗、重命名桌面，全程不切换当前桌面。</Description>
+    <Company>gu-lang233</Company>
+    <Copyright>MIT</Copyright>
   </PropertyGroup>
 
   <ItemGroup>

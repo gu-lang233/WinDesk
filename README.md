@@ -6,6 +6,15 @@
 
 > 截图里窗口列表的标题做了马赛克处理，只保留分组结构。
 
+## 下载
+
+到 [Releases](https://github.com/gu-lang233/WinDesk/releases) 取现成的包，解压双击 `WinDesk.exe` 即可：
+
+| 包 | 适用场景 | 大小 |
+|---|---|---|
+| `WinDesk-0.2.0-win-x64.zip` | 已装 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) | 约 100 KB |
+| `WinDesk-0.2.0-win-x64-standalone.zip` | 什么都没装，单文件自包含 | 约 60 MB |
+
 ## 它解决什么
 
 Windows 自带的任务视图会把桌面缩略成一张图，但你要找"那个放着的记事本到底在哪个桌面"，还是得逐个点进去看。WinDesk 反过来：**按桌面列出窗口标题**，你想把窗口搬去别的桌面，直接拖过去就行，当前桌面不受影响。

@@ -8,12 +8,14 @@
 
 ## 下载
 
-到 [Releases](https://github.com/gu-lang233/WinDesk/releases) 取现成的包，解压双击 `WinDesk.exe` 即可：
+到 [Releases](https://github.com/gu-lang233/WinDesk/releases) 取现成的包：
 
-| 包 | 适用场景 | 大小 |
+| 文件 | 适用场景 | 大小 |
 |---|---|---|
-| `WinDesk-0.2.0-win-x64.zip` | 已装 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) | 约 100 KB |
-| `WinDesk-0.2.0-win-x64-standalone.zip` | 什么都没装，单文件自包含 | 约 60 MB |
+| `WinDesk-0.2.0-win-x64.exe` | 什么都没装，单文件自包含，下载即跑 | 61.9 MiB |
+| `WinDesk-0.2.0-win-x64.zip` | 已装 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0)，解压出多文件 | 约 100 KB |
+
+自包含包就是单个 exe，没有再套压缩包。
 
 ## 它解决什么
 

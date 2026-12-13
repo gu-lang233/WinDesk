@@ -1,0 +1,11 @@
+## 构建输出
+bin/
+obj/
+publish/
+*.user
+
+## 工具
+.vs/
+.idea/
+*.suo
+.DS_Store

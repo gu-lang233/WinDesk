@@ -17,6 +17,12 @@ public partial class MainWindow : Window
     private readonly Dictionary<Guid, DesktopVm> _deskMap = [];
     private readonly Dictionary<string, ImageSource?> _iconCache = [];
     private readonly DispatcherTimer _timer;
+    private readonly HashSet<string> _iconRequested = [];
+    private readonly object _iconGate = new();
+    private readonly Queue<(string Proc, IntPtr Hwnd)> _iconQueue = new();
+    private bool _iconWorkerRunning;
+    private bool _startupApplied;
+    private string _iid = "";
 
     private readonly uint _ownPid = (uint)Environment.ProcessId;
     private bool _connected;
@@ -28,14 +34,30 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        StartupTrace.Mark("mw.ctor.start");
         InitializeComponent();
+        StartupTrace.Mark("mw.xaml");
         DesktopList.ItemsSource = _desktops;
 
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1500) };
         _timer.Tick += (_, _) => Refresh();
 
         Loaded += OnLoaded;
+        ContentRendered += (_, _) => StartupTrace.Mark("contentRendered");
+        CompositionTarget.Rendering += OnFirstRender;
         Closing += (_, _) => { _timer.Stop(); _vd.Dispose(); };
+    }
+
+    private void OnFirstRender(object? sender, EventArgs e)
+    {
+        CompositionTarget.Rendering -= OnFirstRender;
+        StartupTrace.Mark("first.frame");
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        StartupTrace.Mark("hwnd.init");
+        base.OnSourceInitialized(e);
     }
 
     // ==================================================================
@@ -43,21 +65,75 @@ public partial class MainWindow : Window
     // ==================================================================
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        StartupTrace.Mark("mw.loaded.start");
+        // 预扫在后台线程早就跑完了，这里直接取结果挂上行（只花十几毫秒），
+        // 让第一帧就带着内容一起画出来，不去多等一帧。
+        ApplyStartup();
+    }
+
+    private void ApplyStartup()
+    {
+        if (_startupApplied) return;
+        _startupApplied = true;
+        StartupTrace.Mark("apply.begin");
+
+        StartupSnapshot snap;
         try
         {
-            _vd.Connect();
-            _connected = true;
-            Refresh();
-            _timer.Start();
+            snap = StartupPrefetch.Current.GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {
             _connected = false;
             StatusText.Text = "初始化失败：" + ex.Message;
-            MessageBox.Show(
-                "无法连接虚拟桌面接口：\n\n" + ex.Message,
-                "WinDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
+        if (snap.Error is not null)
+        {
+            _connected = false;
+            StatusText.Text = "初始化失败：" + snap.Error;
+            MessageBox.Show(
+                "无法连接虚拟桌面接口：\n\n" + snap.Error,
+                "WinDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            _connected = true;
+            _iid = snap.Iid;
+            SyncDesktops(snap.Desktops, snap.CurrentDesktopId);
+            SyncWindows(snap.Desktops, snap.Windows);
+            StartupTrace.Mark("apply.synced");
+
+            var curVm = _desktops.FirstOrDefault(d => d.Id == snap.CurrentDesktopId);
+            CurrentDesktopText.Text = curVm is null
+                ? "当前桌面：未知"
+                : $"当前桌面：{curVm.DisplayName}（保持不动）";
+            StatusText.Text =
+                $"接口 {ShortIid(snap.Iid)}  ·  桌面 {snap.Desktops.Count} 个  ·  窗口 {snap.Windows.Count} 个  ·  刷新于 {DateTime.Now:HH:mm:ss}";
+
+            _timer.Start();
+            CompositionTarget.Rendering += OnRowsRendered;
+            StartupTrace.Mark("apply.end");
+
+            // UI 线程自己的 _vd 等空闲再连，别挡首帧
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                try { if (_connected) _vd.Connect(); } catch { }
+            }));
+        }
+        catch (Exception ex)
+        {
+            _connected = false;
+            StatusText.Text = "初始化失败：" + ex.Message;
+        }
+    }
+
+    private void OnRowsRendered(object? sender, EventArgs e)
+    {
+        CompositionTarget.Rendering -= OnRowsRendered;
+        StartupTrace.Mark("rows.frame");
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => Refresh();
@@ -86,12 +162,17 @@ public partial class MainWindow : Window
 
         try
         {
+            StartupTrace.Mark("refresh.begin");
             var desks = _vd.GetDesktops();
+            StartupTrace.Mark("refresh.desktops");
             var current = _vd.GetCurrentDesktopId();
+            StartupTrace.Mark("refresh.current");
             var windows = WindowEnumerator.Enumerate(_vd, _ownPid);
+            StartupTrace.Mark("refresh.enumerate");
 
             SyncDesktops(desks, current);
             SyncWindows(desks, windows);
+            StartupTrace.Mark("refresh.sync");
 
             var curVm = _desktops.FirstOrDefault(d => d.Id == current);
             CurrentDesktopText.Text = curVm is null
@@ -107,11 +188,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private string ShortIid()
-    {
-        var s = _vd.VariantInfo.Iid;
-        return s.Length >= 8 ? s[..8] : s;
-    }
+    private string ShortIid() => ShortIid(_vd.VariantInfo.Iid);
+    private static string ShortIid(string s) => s.Length >= 8 ? s[..8] : s;
 
     private void SyncDesktops(IReadOnlyList<DesktopInfo> desks, Guid current)
     {
@@ -196,35 +274,70 @@ public partial class MainWindow : Window
         }
     }
 
-    private WindowVm MakeWindowVm(WindowInfo info, Guid desktopId) => new()
+    private WindowVm MakeWindowVm(WindowInfo info, Guid desktopId)
     {
-        Handle = info.Handle,
-        DesktopId = desktopId,
-        Icon = GetIcon(info.ProcessName, info.Handle),
-        Initial = info.ProcessName.Length > 0 ? info.ProcessName[..1].ToUpperInvariant() : "?",
-        Title = info.Title,
-        ProcessName = info.ProcessName,
-        IsMinimized = info.IsMinimized,
-    };
-
-    private ImageSource? GetIcon(string processName, IntPtr hwnd)
-    {
-        if (_iconCache.TryGetValue(processName, out var cached)) return cached;
-        ImageSource? src = null;
-        try
+        var vm = new WindowVm
         {
-            var hIcon = WindowEnumerator.GetWindowIcon(hwnd);
-            if (hIcon != IntPtr.Zero)
-            {
-                var bs = Imaging.CreateBitmapSourceFromHIcon(hIcon, Int32Rect.Empty,
-                    BitmapSizeOptions.FromWidthAndHeight(16, 16));
-                bs.Freeze();
-                src = bs;
-            }
+            Handle = info.Handle,
+            DesktopId = desktopId,
+            Icon = _iconCache.TryGetValue(info.ProcessName, out var icon) ? icon : null,
+            Initial = info.ProcessName.Length > 0 ? info.ProcessName[..1].ToUpperInvariant() : "?",
+            Title = info.Title,
+            ProcessName = info.ProcessName,
+            IsMinimized = info.IsMinimized,
+        };
+        // 图标不在这里等：先显示首字母，图标从线程池取回来再补
+        if (!_iconCache.ContainsKey(info.ProcessName)) RequestIcon(info.ProcessName, info.Handle);
+        return vm;
+    }
+
+    private void RequestIcon(string processName, IntPtr hwnd)
+    {
+        if (_iconCache.ContainsKey(processName) || !_iconRequested.Add(processName)) return;
+        lock (_iconGate)
+        {
+            _iconQueue.Enqueue((processName, hwnd));
+            if (_iconWorkerRunning) return;
+            _iconWorkerRunning = true;
         }
-        catch { /* 拿不到图标就用首字母 */ }
-        _iconCache[processName] = src;
-        return src;
+        ThreadPool.QueueUserWorkItem(_ => DrainIcons());
+    }
+
+    private void DrainIcons()
+    {
+        while (true)
+        {
+            (string Proc, IntPtr Hwnd) item;
+            lock (_iconGate)
+            {
+                if (_iconQueue.Count == 0) { _iconWorkerRunning = false; return; }
+                item = _iconQueue.Dequeue();
+            }
+
+            ImageSource? src = null;
+            try
+            {
+                var hIcon = WindowEnumerator.GetWindowIcon(item.Hwnd);
+                if (hIcon != IntPtr.Zero)
+                {
+                    var bs = Imaging.CreateBitmapSourceFromHIcon(hIcon, Int32Rect.Empty,
+                        BitmapSizeOptions.FromWidthAndHeight(16, 16));
+                    bs.Freeze();
+                    src = bs;
+                }
+            }
+            catch { /* 拿不到图标就用首字母 */ }
+
+            var proc = item.Proc;
+            var captured = src;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                _iconCache[proc] = captured;
+                foreach (var d in _desktops)
+                    foreach (var w in d.Windows)
+                        if (string.Equals(w.ProcessName, proc, StringComparison.Ordinal)) w.Icon = captured;
+            }));
+        }
     }
 
     // ==================================================================

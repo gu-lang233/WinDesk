@@ -67,6 +67,10 @@ internal static class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam,
+        uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
     internal static extern IntPtr GetClassLongPtr(IntPtr hWnd, int nIndex);
 
@@ -78,6 +82,7 @@ internal static class NativeMethods
     internal const long WS_EX_TOOLWINDOW = 0x00000080L;
     internal const long WS_EX_APPWINDOW = 0x00040000L;
     internal const uint WM_GETICON = 0x007F;
+    internal const uint SMTO_ABORTIFHUNG = 0x0002;
     internal static readonly IntPtr ICON_BIG = (IntPtr)1;
     internal const int GCLP_HICON = -14;
     internal const int SW_RESTORE = 9;

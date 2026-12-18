@@ -23,7 +23,8 @@ public sealed class WindowVm : Observable
 {
     public required IntPtr Handle { get; init; }
     public required Guid DesktopId { get; init; }
-    public ImageSource? Icon { get; init; }
+    public ImageSource? Icon { get => _icon; set => Set(ref _icon, value); }
+    private ImageSource? _icon;
     public string Initial { get; init; } = "?";
 
     private string _title = "";

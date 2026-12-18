@@ -12,10 +12,12 @@
 
 | 文件 | 适用场景 | 大小 |
 |---|---|---|
-| `WinDesk-0.2.0-win-x64.exe` | 什么都没装，单文件自包含，下载即跑 | 61.9 MiB |
-| `WinDesk-0.2.0-win-x64.zip` | 已装 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0)，解压出多文件 | 约 100 KB |
+| `WinDesk-0.3.0-win-x64.exe` | 什么都没装，单文件自包含（WinForms 最快版），下载即跑 | 122.9 MiB |
+| `WinDesk-0.3.0-win-x64.zip` | 已装 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0)，解压出多文件 | 约 169 KB |
 
 自包含包就是单个 exe，没有再套压缩包。
+
+0.3.0 起默认发布用 WinForms 自绘壳（`src/WinDesk.Shell`，启动最快）构建的版本；WPF 版源码仍保留在 `src/WinDesk.App`。
 
 ## 它解决什么
 
@@ -41,13 +43,44 @@ dotnet publish src\WinDesk.App\WinDesk.App.csproj -c Release -r win-x64 --self-c
 
 也可以直接 `dotnet run --project src\WinDesk.App`。
 
+更快启动的版本用 WinForms 壳（见下方「启动性能」）：
+
+```powershell
+dotnet publish src\WinDesk.Shell\WinDesk.Shell.csproj -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=false -p:PublishReadyToRun=true -p:DebugType=none -o publish-fast
+.\publish-fast\WinDesk.exe
+```
+
 ## 编译
 
 ```powershell
 dotnet build src\WinDesk.App\WinDesk.App.csproj
+dotnet build src\WinDesk.Shell\WinDesk.Shell.csproj
 ```
 
 要求 .NET SDK 10（目标框架 `net10.0-windows`，仅 x64）。
+
+## 启动性能
+
+同一套 `WinDesk.Interop` 之上有两套界面：`WinDesk.App`（WPF）与 `WinDesk.Shell`（WinForms，自绘列表）。自绘列表绕开了 WPF 的启动开销，启动快 2 倍以上，功能与交互完全一致。
+
+基准：`09-其他文件\bench_startup.ps1`，单文件自包含 R2R 不压缩，11 次取中位数，从进程启动计时（ms）：
+
+| 版本 | 窗口出现 tWindow | 列表首帧 rows.frame | 内容就绪 contentRendered | 单文件体积 |
+|---|---|---|---|---|
+| WPF 优化版 | 554 | 667 | 729 | 148.7 MB |
+| **WinForms 壳（最快）** | **236** | **281** | **282** | **122.9 MB** |
+
+（发布前对 v0.3.0 最终 exe 复测 7 次：215 / 256 / 256 ms，本机每次会话有 ±30ms 波动。）
+
+WinForms 版的做法：
+
+- 去掉 XAML / WPF 初始化流程，Form 直接 `InitializeComponent` 等价代码（无 Designer 文件）创建，窗口先显示再在 `OnLoad` 里套用启动快照
+- 启动时在独立 STA 线程预取桌面列表 + 枚举窗口（`StartupPrefetch`），与窗口创建并行
+- 图标按进程名缓存，新图标放后台线程取（`SendMessageTimeout` 80ms 超时，避免被无响应窗口卡住）
+- 单文件自包含 + `PublishReadyToRun=true`，**不开**单文件压缩（压缩会明显拖慢启动）
+- 自绘列表（`DeskListView : ScrollableControl`，GDI+ 双缓冲），所有交互与 WPF 版一致：拖动移窗、双击激活、右键菜单、✎ 改名、新建/删除桌面
 
 ## 结构
 
@@ -55,6 +88,7 @@ dotnet build src\WinDesk.App\WinDesk.App.csproj
 |---|---|
 | `src/WinDesk.Interop` | 未公开 COM 接口层：`VirtualDesktopService`（列 / 建 / 删 / 移 / 改名）、`WindowEnumerator`（枚举窗口 + 图标 / 激活 / 关闭）、`ComPtr`（vtable 调用） |
 | `src/WinDesk.App` | WPF 界面：每个桌面一张卡片，卡片内是窗口行 |
+| `src/WinDesk.Shell` | WinForms 自绘界面，启动最快；功能与 WPF 版一致，推荐用来发布单文件版 |
 | `src/WinDesk.Probe` | 控制台自检程序：跑 7 步断言，确认当前 build 的接口还能用 |
 | `src/WinDesk.RenameProbe` | 探测程序：在某个 build 上试出 `SetDesktopName` 的 vtable 下标（**新增支持时先跑它**） |
 

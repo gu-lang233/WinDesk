@@ -124,7 +124,8 @@ internal static class Program
         // ---------- 6. 枚举真实窗口 ----------
         Console.WriteLine("[6] 枚举全系统窗口并按桌面分组（这是程序界面要显示的数据）");
         var curNow = vd.GetCurrentDesktopId();
-        var all = WindowEnumerator.Enumerate(vd, (uint)Environment.ProcessId);
+        // excludePid 传 0：本测试要验证刚才自建的测试窗口（属于本进程）也能被枚举到
+        var all = WindowEnumerator.Enumerate(vd, 0);
         foreach (var g in all.GroupBy(x => x.DesktopId))
         {
             var d = vd.GetDesktops().FirstOrDefault(x => x.Id == g.Key);

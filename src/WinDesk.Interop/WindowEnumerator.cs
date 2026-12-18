@@ -111,9 +111,11 @@ public static class WindowEnumerator
     /// <summary>取窗口图标（不依赖 System.Drawing）。</summary>
     public static IntPtr GetWindowIcon(IntPtr hwnd)
     {
-        var h = NativeMethods.SendMessage(hwnd, NativeMethods.WM_GETICON, NativeMethods.ICON_BIG, IntPtr.Zero);
-        if (h != IntPtr.Zero) return h;
-        h = NativeMethods.GetClassLongPtr(hwnd, NativeMethods.GCLP_HICON);
+        // 用带超时的 SendMessageTimeout，别被一个不响应的窗口把 UI 线程卡死
+        if (NativeMethods.SendMessageTimeout(hwnd, NativeMethods.WM_GETICON, NativeMethods.ICON_BIG, IntPtr.Zero,
+                NativeMethods.SMTO_ABORTIFHUNG, 80, out var result) != IntPtr.Zero && result != IntPtr.Zero)
+            return result;
+        var h = NativeMethods.GetClassLongPtr(hwnd, NativeMethods.GCLP_HICON);
         return h;
     }
 }
